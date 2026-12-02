@@ -27,3 +27,6 @@ hero_transparent/
 # churned on every commit and buried real changes in the diff. All of it is
 # derived deterministically from source: delete it and graphify rebuilds it.
 graphify-out/
+HERO_CROP_RAW/
+__pycache__/
+icons/old/
