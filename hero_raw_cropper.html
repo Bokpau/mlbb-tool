@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MLBB 3-in-1 Hero Raw Cropper</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #080c16;
+            color: #e2e8f0;
+        }
+        .crop-workspace {
+            position: relative;
+            user-select: none;
+            touch-action: none;
+            background: radial-gradient(circle at center, #151e32 0%, #090d18 100%);
+        }
+        /* Crop Box Overlays */
+        .crop-box {
+            position: absolute;
+            cursor: move;
+            box-sizing: border-box;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .crop-box.box-selection {
+            border: 2px solid #38bdf8;
+            background: rgba(56, 189, 248, 0.08);
+            box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.4), 0 4px 20px rgba(56, 189, 248, 0.25);
+        }
+        .crop-box.box-ban {
+            border: 2px solid #fbbf24;
+            background: rgba(251, 191, 36, 0.08);
+            box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.4), 0 4px 20px rgba(251, 191, 36, 0.25);
+        }
+        .crop-box.box-avatar {
+            border: 2px dashed #34d399;
+            border-radius: 50%;
+            background: rgba(52, 211, 153, 0.08);
+            box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.4), 0 4px 20px rgba(52, 211, 153, 0.25);
+        }
+        .crop-box.active {
+            z-index: 30;
+        }
+        .crop-box.active.box-selection {
+            border-width: 3px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55), 0 0 25px rgba(56, 189, 248, 0.7);
+        }
+        .crop-box.active.box-ban {
+            border-width: 3px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55), 0 0 25px rgba(251, 191, 36, 0.7);
+        }
+        .crop-box.active.box-avatar {
+            border-width: 3px;
+            border-style: solid;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55), 0 0 25px rgba(52, 211, 153, 0.7);
+        }
+        .crop-box:not(.active) {
+            opacity: 0.7;
+            z-index: 10;
+        }
+        /* Resize Handles */
+        .crop-handle {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            background-color: #ffffff;
+            border: 2px solid #0f172a;
+            border-radius: 3px;
+            z-index: 40;
+        }
+        .handle-se { right: -6px; bottom: -6px; cursor: se-resize; }
+        .handle-nw { left: -6px; top: -6px; cursor: nw-resize; }
+        .handle-ne { right: -6px; top: -6px; cursor: ne-resize; }
+        .handle-sw { left: -6px; bottom: -6px; cursor: sw-resize; }
+        
+        .avatar-guide-circle {
+            position: absolute;
+            inset: 0;
+            border: 1px solid rgba(52, 211, 153, 0.6);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b1120; }
+        ::-webkit-scrollbar-thumb { background: #27354f; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3b4e72; }
+    </style>
+</head>
+<body class="h-full flex flex-col overflow-hidden">
+
+    <!-- Top Navigation Header -->
+    <header class="h-16 bg-slate-900/95 backdrop-blur border-b border-slate-800 flex items-center justify-between px-6 z-30 flex-shrink-0">
+        <div class="flex items-center space-x-4">
+            <div class="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-black text-base shadow-inner">
+                3<i class="fa-solid fa-arrows-split-up-and-left text-xs ml-0.5"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2.5">
+                    <h1 class="text-base font-bold text-white tracking-tight">Hero Raw 3-in-1 Cropper</h1>
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-300">HERO_CROP_RAW</span>
+                </div>
+                <p class="text-xs text-slate-400">Crop high-res raw images into Selection (240×390), Ban (150×70) & Circle Avatar (100×100)</p>
+            </div>
+        </div>
+
+        <!-- Center Active Hero Meta & Switcher -->
+        <div class="flex items-center space-x-3">
+            <div class="flex items-center bg-slate-950/80 border border-slate-700/70 rounded-xl px-3 py-1.5 gap-3 shadow-sm">
+                <span id="heroIdBadge" class="text-xs px-2 py-0.5 rounded bg-blue-500/20 border border-blue-500/30 text-blue-300 font-mono font-bold">ID: --</span>
+                
+                <div class="flex flex-col">
+                    <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Active Hero</span>
+                    <select id="heroSelectDropdown" onchange="onManualHeroSelect(this.value)" class="bg-transparent text-sm font-bold text-white focus:outline-none cursor-pointer pr-4">
+                        <option value="" disabled selected>Loading heroes...</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1">
+                <button onclick="prevHero()" class="px-2.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition" title="Previous Hero">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <button onclick="nextHero()" class="px-2.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition" title="Next Hero">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Save & Status Actions -->
+        <div class="flex items-center space-x-4">
+            <div class="text-right hidden sm:block">
+                <div class="text-[11px] text-slate-400">Total Progress</div>
+                <div id="statsText" class="text-xs font-bold text-emerald-400">0 / 0 Ready</div>
+            </div>
+            <button id="saveAllBtn" onclick="saveAllCrops()" class="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg shadow-blue-600/25 transition active:scale-95">
+                <i class="fa-solid fa-floppy-disk"></i>
+                <span>Save All 3 Crops</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Layout -->
+    <div class="flex-1 flex overflow-hidden">
+
+        <!-- Left Drawer: Raw Images List -->
+        <aside class="w-80 bg-slate-900 border-r border-slate-800 flex flex-col flex-shrink-0">
+            <!-- Search & Filters -->
+            <div class="p-3.5 border-b border-slate-800 space-y-2.5">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+                    <input type="text" id="searchInput" oninput="filterHeroes()" placeholder="Search ID, name or raw file..." class="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
+                </div>
+                <div class="flex gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px]">
+                    <button onclick="setTab('all')" id="tab-all" class="flex-1 py-1 rounded-md font-semibold text-white bg-slate-800">All</button>
+                    <button onclick="setTab('pending')" id="tab-pending" class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200">Pending</button>
+                    <button onclick="setTab('cropped')" id="tab-cropped" class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200">Cropped</button>
+                </div>
+            </div>
+
+            <!-- List Container -->
+            <div id="rawHeroList" class="flex-1 overflow-y-auto p-2 space-y-1.5">
+                <div class="text-xs text-slate-500 text-center py-10">Loading raw images...</div>
+            </div>
+
+            <!-- Refresh Button Footer -->
+            <div class="p-2 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400 bg-slate-950/60">
+                <span id="rawFolderCount">0 files in raw folder</span>
+                <button onclick="loadRawHeroes()" class="text-blue-400 hover:text-blue-300 flex items-center gap-1 font-semibold">
+                    <i class="fa-solid fa-rotate text-[10px]"></i> Refresh
+                </button>
+            </div>
+        </aside>
+
+        <!-- Center Workspace: Canvas & Multi-crop Box -->
+        <main class="flex-1 flex flex-col bg-slate-950 overflow-hidden">
+            <!-- Mode Switcher Toolbar -->
+            <div class="h-14 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between px-6 flex-shrink-0">
+                <!-- Target Box Selector Pills -->
+                <div class="flex items-center space-x-2">
+                    <span class="text-xs text-slate-400 font-semibold mr-1">Active Tool:</span>
+                    
+                    <button onclick="setActiveBox('selection')" id="tool-selection" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm">
+                        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                        Selection (240×390)
+                    </button>
+                    
+                    <button onclick="setActiveBox('ban')" id="tool-ban" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-slate-800 text-slate-300 hover:text-white border border-transparent">
+                        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        Ban (150×70)
+                    </button>
+                    
+                    <button onclick="setActiveBox('avatar')" id="tool-avatar" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-slate-800 text-slate-300 hover:text-white border border-transparent">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        Avatar Circle (100×100)
+                    </button>
+                </div>
+
+                <!-- Quick Presets & Alignment -->
+                <!-- Quick Presets & Alignment -->
+                <div class="flex items-center space-x-2">
+                    <span class="text-xs text-slate-400">Alignment:</span>
+                    <button onclick="alignActiveBox('face')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-md border border-slate-700 font-medium">Head/Face</button>
+                    <button onclick="alignActiveBox('center')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-md border border-slate-700 font-medium">Center</button>
+                    <button onclick="alignActiveBox('upper')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-md border border-slate-700 font-medium">Upper Body</button>
+                    <button onclick="resetActiveBox()" class="px-2 py-1 text-slate-400 hover:text-slate-200 text-xs" title="Reset Current Box">
+                        <i class="fa-solid fa-arrow-rotate-left"></i>
+                    </button>
+                </div>
+
+                <!-- Image Zoom Controls in Top Toolbar -->
+                <div class="flex items-center space-x-1.5 border-l border-slate-800 pl-3">
+                    <span class="text-xs text-slate-400 font-semibold mr-0.5">Image Zoom:</span>
+                    <button onclick="zoomOut()" class="w-7 h-7 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs flex items-center justify-center transition" title="Zoom Out ( - or Wheel Down )">
+                        <i class="fa-solid fa-magnifying-glass-minus"></i>
+                    </button>
+                    <button onclick="resetZoom()" id="topZoomDisplay" class="px-2.5 h-7 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-mono font-bold flex items-center justify-center transition border border-slate-700 hover:border-slate-600" title="Reset Zoom ( 0 )">
+                        100%
+                    </button>
+                    <button onclick="zoomIn()" class="w-7 h-7 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs flex items-center justify-center transition" title="Zoom In ( + or Wheel Up )">
+                        <i class="fa-solid fa-magnifying-glass-plus"></i>
+                    </button>
+                    <button onclick="resetZoom()" class="px-2 h-7 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded-lg text-xs font-medium transition" title="Fit to screen">
+                        Fit
+                    </button>
+                </div>
+            </div>
+
+            <!-- Canvas Viewport -->
+            <div class="flex-1 flex items-center justify-center p-4 overflow-hidden relative select-none cursor-grab" id="viewportArea">
+                <!-- Zoom & Pan Transform Stage -->
+                <div id="zoomStage" class="relative transition-transform duration-75 origin-center flex items-center justify-center pointer-events-auto">
+                    <div id="canvasContainer" class="crop-workspace rounded-xl border border-slate-700/80 shadow-2xl relative overflow-hidden flex items-center justify-center max-w-full max-h-full cursor-default">
+                        <!-- Source Raw Image -->
+                        <img id="sourceImage" src="" alt="Raw Hero Art" class="object-contain pointer-events-none block max-w-full max-h-[72vh] select-none" style="display:none;">
+
+                        <!-- Selection Crop Box (240x390 - Cyan) -->
+                        <div id="cropBoxSelection" class="crop-box box-selection" onclick="setActiveBox('selection')">
+                            <div class="absolute -top-6 left-0 bg-sky-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded shadow pointer-events-none whitespace-nowrap">
+                                Selection (240×390)
+                            </div>
+                            <div class="crop-handle handle-nw" data-handle="nw" data-target="selection"></div>
+                            <div class="crop-handle handle-ne" data-handle="ne" data-target="selection"></div>
+                            <div class="crop-handle handle-sw" data-handle="sw" data-target="selection"></div>
+                            <div class="crop-handle handle-se" data-handle="se" data-target="selection"></div>
+                        </div>
+
+                        <!-- Ban Crop Box (150x70 - Amber) -->
+                        <div id="cropBoxBan" class="crop-box box-ban" onclick="setActiveBox('ban')">
+                            <div class="absolute -top-6 left-0 bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded shadow pointer-events-none whitespace-nowrap">
+                                Ban (150×70)
+                            </div>
+                            <div class="crop-handle handle-nw" data-handle="nw" data-target="ban"></div>
+                            <div class="crop-handle handle-ne" data-handle="ne" data-target="ban"></div>
+                            <div class="crop-handle handle-sw" data-handle="sw" data-target="ban"></div>
+                            <div class="crop-handle handle-se" data-handle="se" data-target="ban"></div>
+                        </div>
+
+                        <!-- Avatar Crop Box (100x100 Circle - Emerald) -->
+                        <div id="cropBoxAvatar" class="crop-box box-avatar" onclick="setActiveBox('avatar')">
+                            <div class="avatar-guide-circle"></div>
+                            <div class="absolute -top-6 left-0 bg-emerald-500 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded shadow pointer-events-none whitespace-nowrap">
+                                Avatar (100×100)
+                            </div>
+                            <div class="crop-handle handle-nw" data-handle="nw" data-target="avatar"></div>
+                            <div class="crop-handle handle-ne" data-handle="ne" data-target="avatar"></div>
+                            <div class="crop-handle handle-sw" data-handle="sw" data-target="avatar"></div>
+                            <div class="crop-handle handle-se" data-handle="se" data-target="avatar"></div>
+                        </div>
+
+                        <!-- Empty / Loading State -->
+                        <div id="emptyCanvasNotice" class="text-slate-500 text-sm py-32 px-12 text-center flex flex-col items-center gap-3">
+                            <i class="fa-regular fa-image text-4xl text-slate-600"></i>
+                            <span>Select a hero illustration from the left sidebar to start cropping</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Fine-Tuning Slider Bar -->
+            <div class="h-12 bg-slate-900/70 border-t border-slate-800 flex items-center justify-between px-6 text-xs text-slate-300 flex-shrink-0">
+                <div class="flex items-center space-x-6">
+                    <div class="flex items-center gap-2">
+                        <span class="font-semibold text-slate-400">Crop Box Scale:</span>
+                        <input type="range" id="scaleSlider" min="50" max="250" value="100" class="w-28 accent-blue-500 cursor-pointer" oninput="onScaleSliderChange(this.value)">
+                        <span id="scaleValue" class="text-[11px] font-mono text-blue-400">100%</span>
+                    </div>
+
+                    <!-- Image Zoom Slider -->
+                    <div class="flex items-center gap-2 border-l border-slate-800 pl-4">
+                        <span class="font-semibold text-slate-400">Image Zoom:</span>
+                        <input type="range" id="zoomSlider" min="50" max="300" value="100" class="w-28 accent-blue-500 cursor-pointer" oninput="setZoom(this.value / 100)">
+                        <span id="zoomLevelDisplay" onclick="resetZoom()" class="font-mono text-[11px] text-blue-400 font-bold cursor-pointer hover:underline" title="Click to Reset">100%</span>
+                    </div>
+                </div>
+                <div class="text-slate-400 text-[11px] flex items-center gap-2">
+                    <i class="fa-solid fa-keyboard text-slate-500"></i>
+                    <span>Scroll to zoom • Drag background to pan • Handles to resize</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- Right Sidebar: Live Preview of all 3 outputs -->
+        <aside class="w-72 bg-slate-900 border-l border-slate-800 flex flex-col flex-shrink-0 overflow-y-auto">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                    <i class="fa-solid fa-eye text-blue-400"></i> Live Target Previews
+                </h3>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">Real-time</span>
+            </div>
+
+            <div class="p-4 space-y-6 flex-1">
+                
+                <!-- Preview 1: Avatar Circle (100x100) -->
+                <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                            <span class="text-xs font-bold text-white">Avatar Icon</span>
+                            <span class="text-[10px] text-slate-400 font-mono">100×100</span>
+                        </div>
+                        <span id="avatarStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-slate-800 text-slate-400">Pending</span>
+                    </div>
+                    <div class="flex items-center justify-center py-2">
+                        <div class="relative w-[100px] h-[100px] rounded-full overflow-hidden border-2 border-emerald-500/60 shadow-lg shadow-emerald-500/10 bg-slate-900 flex items-center justify-center">
+                            <canvas id="avatarCanvas" width="100" height="100" class="block w-full h-full"></canvas>
+                        </div>
+                    </div>
+                    <div class="text-[11px] text-slate-400 font-mono truncate text-center" id="avatarPathText">
+                        hero/<span class="text-emerald-300">--_CIRCLE.png</span>
+                    </div>
+                </div>
+
+                <!-- Preview 2: Ban Portrait (150x70) -->
+                <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                            <span class="text-xs font-bold text-white">Ban Portrait</span>
+                            <span class="text-[10px] text-slate-400 font-mono">150×70</span>
+                        </div>
+                        <span id="banStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-slate-800 text-slate-400">Pending</span>
+                    </div>
+                    <div class="flex items-center justify-center py-1">
+                        <div class="w-[150px] h-[70px] rounded border-2 border-amber-500/60 shadow-lg shadow-amber-500/10 bg-slate-900 overflow-hidden">
+                            <canvas id="banCanvas" width="150" height="70" class="block w-full h-full"></canvas>
+                        </div>
+                    </div>
+                    <div class="text-[11px] text-slate-400 font-mono truncate text-center" id="banPathText">
+                        hero_ban/<span class="text-amber-300">--_ban.png</span>
+                    </div>
+                </div>
+
+                <!-- Preview 3: Selection Card (240x390, scaled to fit sidebar) -->
+                <div class="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                            <span class="text-xs font-bold text-white">Selection Card</span>
+                            <span class="text-[10px] text-slate-400 font-mono">240×390</span>
+                        </div>
+                        <span id="selectionStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-slate-800 text-slate-400">Pending</span>
+                    </div>
+                    <div class="flex items-center justify-center py-1">
+                        <div class="w-[120px] h-[195px] rounded border-2 border-sky-500/60 shadow-lg shadow-sky-500/10 bg-slate-900 overflow-hidden">
+                            <canvas id="selectionCanvas" width="240" height="390" class="block w-full h-full"></canvas>
+                        </div>
+                    </div>
+                    <div class="text-[11px] text-slate-400 font-mono truncate text-center" id="selectionPathText">
+                        hero_selection/<span class="text-sky-300">--_selection.png</span>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Single Output Save Button -->
+            <div class="p-3 border-t border-slate-800 bg-slate-950/60">
+                <button onclick="saveAllCrops()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20 transition">
+                    <i class="fa-solid fa-check-double"></i> Save All 3 Assets Now
+                </button>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-slate-900 border border-blue-500/60 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 z-50 transform translate-y-20 opacity-0 pointer-events-none transition-all duration-300">
+        <div id="toastIcon" class="w-7 h-7 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center">
+            <i class="fa-solid fa-check"></i>
+        </div>
+        <div class="text-xs">
+            <div id="toastTitle" class="font-bold text-white">Success</div>
+            <div id="toastMessage" class="text-slate-400">Assets cropped and saved</div>
+        </div>
+    </div>
+
+    <script>
+        // State Management
+        let rawHeroes = [];
+        let allHeroesList = [];
+        let currentHero = null;
+        let activeTool = 'selection'; // 'selection' | 'ban' | 'avatar'
+        let currentTab = 'all'; // 'all' | 'pending' | 'cropped'
+        let imgNaturalWidth = 1;
+        let imgNaturalHeight = 1;
+        let imgDisplayWidth = 1;
+        let imgDisplayHeight = 1;
+
+        // Crop Boxes in normalized percentages (0.0 to 1.0) of the source image
+        // Aspect ratios: Selection = 240/390 (8/13), Ban = 150/70 (15/7), Avatar = 1:1
+        let boxes = {
+            selection: { x: 0.35, y: 0.1, width: 0.25, height: 0.65 },
+            ban: { x: 0.30, y: 0.15, width: 0.35, height: 0.22 },
+            avatar: { x: 0.40, y: 0.12, width: 0.20, height: 0.20 }
+        };
+
+        const ASPECT_RATIOS = {
+            selection: 240 / 390,
+            ban: 150 / 70,
+            avatar: 1 / 1
+        };
+
+        // Zoom & Pan State
+        let zoomLevel = 1.0;
+        let panX = 0;
+        let panY = 0;
+
+        function setZoom(val) {
+            zoomLevel = Math.max(0.4, Math.min(3.5, Math.round(val * 100) / 100));
+            applyZoomTransform();
+        }
+
+        function zoomIn(step = 0.2) {
+            setZoom(zoomLevel + step);
+        }
+
+        function zoomOut(step = 0.2) {
+            setZoom(zoomLevel - step);
+        }
+
+        function resetZoom() {
+            zoomLevel = 1.0;
+            panX = 0;
+            panY = 0;
+            applyZoomTransform();
+        }
+
+        function applyZoomTransform() {
+            const stage = document.getElementById('zoomStage');
+            if (stage) {
+                stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+            }
+            const pct = Math.round(zoomLevel * 100);
+            const topDisp = document.getElementById('topZoomDisplay');
+            const btmDisp = document.getElementById('zoomLevelDisplay');
+            const slider = document.getElementById('zoomSlider');
+            if (topDisp) topDisp.innerText = `${pct}%`;
+            if (btmDisp) btmDisp.innerText = `${pct}%`;
+            if (slider && Number(slider.value) !== pct) slider.value = pct;
+        }
+
+        // DOM elements
+        const sourceImage = document.getElementById('sourceImage');
+        const canvasContainer = document.getElementById('canvasContainer');
+        const emptyCanvasNotice = document.getElementById('emptyCanvasNotice');
+        const avatarCanvas = document.getElementById('avatarCanvas');
+        const banCanvas = document.getElementById('banCanvas');
+        const selectionCanvas = document.getElementById('selectionCanvas');
+
+        // Initialize application
+        window.addEventListener('DOMContentLoaded', async () => {
+            await Promise.all([loadAllHeroesList(), loadRawHeroes()]);
+            setupDragInteractions();
+            setupKeyboardShortcuts();
+        });
+
+        // Fetch list of all known heroes for the dropdown
+        async function loadAllHeroesList() {
+            try {
+                const res = await fetch('/api/all-heroes');
+                if (res.ok) {
+                    allHeroesList = await res.json();
+                    const dropdown = document.getElementById('heroSelectDropdown');
+                    dropdown.innerHTML = allHeroesList.map(h => 
+                        `<option value="${h.id}">${h.id} - ${h.name}</option>`
+                    ).join('');
+                }
+            } catch (e) {
+                console.error('Error fetching all heroes list:', e);
+            }
+        }
+
+        // Fetch raw heroes from HERO_CROP_RAW
+        async function loadRawHeroes() {
+            try {
+                const res = await fetch('/api/raw-heroes');
+                if (!res.ok) throw new Error('Failed to load raw heroes');
+                rawHeroes = await res.json();
+                
+                document.getElementById('rawFolderCount').innerText = `${rawHeroes.length} files in raw folder`;
+                renderRawHeroList();
+                updateStats();
+
+                // Select first hero if none selected
+                if (!currentHero && rawHeroes.length > 0) {
+                    selectHero(rawHeroes[0]);
+                } else if (currentHero) {
+                    // Refresh current hero reference
+                    const updated = rawHeroes.find(h => h.rawFilename === currentHero.rawFilename);
+                    if (updated) selectHero(updated);
+                }
+            } catch (err) {
+                console.error('Failed to load raw heroes:', err);
+                showToast('Server Error', 'Make sure hero_cropper_server.py is running on port 8089', 'error');
+            }
+        }
+
+        function renderRawHeroList() {
+            const listEl = document.getElementById('rawHeroList');
+            const searchVal = document.getElementById('searchInput').value.toLowerCase().trim();
+
+            const filtered = rawHeroes.filter(h => {
+                const matchesSearch = !searchVal || 
+                    String(h.heroId).includes(searchVal) || 
+                    (h.heroName && h.heroName.toLowerCase().includes(searchVal)) ||
+                    h.rawFilename.toLowerCase().includes(searchVal);
+
+                if (!matchesSearch) return false;
+                if (currentTab === 'pending') return !h.isAllCropped;
+                if (currentTab === 'cropped') return h.isAllCropped;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="text-xs text-slate-500 text-center py-8">No matching files found</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(h => {
+                const isSelected = currentHero && currentHero.rawFilename === h.rawFilename;
+                const statusBadge = h.isAllCropped 
+                    ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Done</span>`
+                    : `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Pending</span>`;
+
+                return `
+                    <div onclick="selectHeroByName('${escapeQuotes(h.rawFilename)}')" 
+                         class="p-2.5 rounded-xl cursor-pointer border transition ${isSelected ? 'bg-blue-600/20 border-blue-500/60 shadow-md' : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900'}">
+                        <div class="flex items-center justify-between mb-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-800 text-blue-300">ID: ${h.heroId !== null ? h.heroId : '?'}</span>
+                                <span class="text-xs font-bold text-white truncate max-w-[130px]">${h.heroName || 'Unknown'}</span>
+                            </div>
+                            ${statusBadge}
+                        </div>
+                        <div class="text-[10px] text-slate-400 font-mono truncate" title="${h.rawFilename}">${h.rawFilename}</div>
+                        <div class="mt-2 flex items-center gap-1 text-[9px] font-mono">
+                            <span class="px-1 py-0.2 rounded ${h.hasAvatar ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-900 text-slate-600'}">Icon</span>
+                            <span class="px-1 py-0.2 rounded ${h.hasBan ? 'bg-amber-950 text-amber-400 border border-amber-800' : 'bg-slate-900 text-slate-600'}">Ban</span>
+                            <span class="px-1 py-0.2 rounded ${h.hasSelection ? 'bg-sky-950 text-sky-400 border border-sky-800' : 'bg-slate-900 text-slate-600'}">Selection</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function escapeQuotes(str) {
+            return str.replace(/'/g, "\\'");
+        }
+
+        function selectHeroByName(rawFilename) {
+            const h = rawHeroes.find(x => x.rawFilename === rawFilename);
+            if (h) selectHero(h);
+        }
+
+        function selectHero(hero) {
+            currentHero = hero;
+            document.getElementById('heroIdBadge').innerText = `ID: ${hero.heroId !== null ? hero.heroId : '--'}`;
+            
+            const dropdown = document.getElementById('heroSelectDropdown');
+            if (hero.heroId !== null) {
+                dropdown.value = hero.heroId;
+            }
+
+            // Update status badges in preview sidebar
+            updateTargetStatusBadges();
+
+            // Set source image
+            emptyCanvasNotice.style.display = 'none';
+            sourceImage.style.display = 'block';
+            sourceImage.src = hero.rawUrl;
+
+            sourceImage.onload = () => {
+                imgNaturalWidth = sourceImage.naturalWidth;
+                imgNaturalHeight = sourceImage.naturalHeight;
+                resetZoom();
+                initDefaultBoxPositions();
+                updateDisplayDimensions();
+                updateAllCropBoxesDOM();
+                updateAllPreviews();
+            };
+
+            renderRawHeroList();
+        }
+
+        function onManualHeroSelect(heroId) {
+            if (!currentHero) return;
+            const heroMeta = allHeroesList.find(h => String(h.id) === String(heroId));
+            if (heroMeta) {
+                currentHero.heroId = heroMeta.id;
+                currentHero.heroName = heroMeta.name;
+                currentHero.avatarFilename = `${heroMeta.id}_CIRCLE.png`;
+                currentHero.banFilename = `${heroMeta.id}_${heroMeta.name.replace(/ /g, '_')}_ban.png`;
+                currentHero.selectionFilename = `${heroMeta.id}_${heroMeta.name.replace(/ /g, '_')}_selection.png`;
+                document.getElementById('heroIdBadge').innerText = `ID: ${heroMeta.id}`;
+                updateTargetStatusBadges();
+                renderRawHeroList();
+            }
+        }
+
+        function updateTargetStatusBadges() {
+            if (!currentHero) return;
+            const cleanName = (currentHero.heroName || 'Hero').replace(/ /g, '_');
+            const hid = currentHero.heroId !== null ? currentHero.heroId : '--';
+
+            document.getElementById('avatarPathText').innerHTML = `hero/<span class="text-emerald-300">${hid}_CIRCLE.png</span>`;
+            document.getElementById('banPathText').innerHTML = `hero_ban/<span class="text-amber-300">${hid}_${cleanName}_ban.png</span>`;
+            document.getElementById('selectionPathText').innerHTML = `hero_selection/<span class="text-sky-300">${hid}_${cleanName}_selection.png</span>`;
+
+            const setBadge = (id, exists) => {
+                const el = document.getElementById(id);
+                if (exists) {
+                    el.innerText = 'Saved';
+                    el.className = 'text-[10px] px-1.5 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                } else {
+                    el.innerText = 'Pending';
+                    el.className = 'text-[10px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                }
+            };
+
+            setBadge('avatarStatusBadge', currentHero.hasAvatar);
+            setBadge('banStatusBadge', currentHero.hasBan);
+            setBadge('selectionStatusBadge', currentHero.hasSelection);
+        }
+
+        // Initialize proportional default box positions
+        function initDefaultBoxPositions() {
+            const imgAspect = imgNaturalWidth / imgNaturalHeight;
+
+            // Selection (240x390): Aspect 8:13 (~0.6154)
+            // Center-ish vertical portrait
+            let selH = 0.75;
+            let selW = (selH * imgNaturalHeight * (240 / 390)) / imgNaturalWidth;
+            let selX = Math.max(0, (1 - selW) / 2);
+            let selY = 0.10;
+
+            // Ban (150x70): Aspect 15:7 (~2.1428)
+            // Wide banner across upper-chest/face
+            let banW = 0.45;
+            let banH = (banW * imgNaturalWidth * (70 / 150)) / imgNaturalHeight;
+            let banX = Math.max(0, (1 - banW) / 2);
+            let banY = 0.18;
+
+            // Avatar (100x100): Aspect 1:1 circle on face
+            let avaH = 0.25;
+            let avaW = (avaH * imgNaturalHeight) / imgNaturalWidth;
+            let avaX = Math.max(0, (1 - avaW) / 2);
+            let avaY = 0.12;
+
+            boxes.selection = clampBox({ x: selX, y: selY, width: selW, height: selH });
+            boxes.ban = clampBox({ x: banX, y: banY, width: banW, height: banH });
+            boxes.avatar = clampBox({ x: avaX, y: avaY, width: avaW, height: avaH });
+        }
+
+        function updateDisplayDimensions() {
+            const rect = sourceImage.getBoundingClientRect();
+            imgDisplayWidth = rect.width;
+            imgDisplayHeight = rect.height;
+        }
+
+        window.addEventListener('resize', () => {
+            if (sourceImage.src) {
+                updateDisplayDimensions();
+                updateAllCropBoxesDOM();
+            }
+        });
+
+        // Set active tool box
+        function setActiveBox(type) {
+            activeTool = type;
+            
+            // Update tool tabs
+            const tabs = {
+                selection: document.getElementById('tool-selection'),
+                ban: document.getElementById('tool-ban'),
+                avatar: document.getElementById('tool-avatar')
+            };
+
+            for (const [key, btn] of Object.entries(tabs)) {
+                if (key === type) {
+                    if (key === 'selection') btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm';
+                    if (key === 'ban') btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm';
+                    if (key === 'avatar') btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm';
+                } else {
+                    btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-slate-800 text-slate-300 hover:text-white border border-transparent';
+                }
+            }
+
+            // Update box classes
+            document.getElementById('cropBoxSelection').classList.toggle('active', type === 'selection');
+            document.getElementById('cropBoxBan').classList.toggle('active', type === 'ban');
+            document.getElementById('cropBoxAvatar').classList.toggle('active', type === 'avatar');
+
+            // Reset scale slider
+            document.getElementById('scaleSlider').value = 100;
+            document.getElementById('scaleValue').innerText = '100%';
+        }
+
+        // DOM Box Updates
+        function updateAllCropBoxesDOM() {
+            updateBoxDOM('selection', boxes.selection, document.getElementById('cropBoxSelection'));
+            updateBoxDOM('ban', boxes.ban, document.getElementById('cropBoxBan'));
+            updateBoxDOM('avatar', boxes.avatar, document.getElementById('cropBoxAvatar'));
+        }
+
+        function updateBoxDOM(type, box, el) {
+            const imgLeft = sourceImage.offsetLeft;
+            const imgTop = sourceImage.offsetTop;
+
+            const pxX = imgLeft + box.x * imgDisplayWidth;
+            const pxY = imgTop + box.y * imgDisplayHeight;
+            const pxW = box.width * imgDisplayWidth;
+            const pxH = box.height * imgDisplayHeight;
+
+            el.style.left = `${pxX}px`;
+            el.style.top = `${pxY}px`;
+            el.style.width = `${pxW}px`;
+            el.style.height = `${pxH}px`;
+        }
+
+        // Live Canvas Previews
+        function updateAllPreviews() {
+            updateSinglePreview('avatar', boxes.avatar, avatarCanvas, 100, 100, true);
+            updateSinglePreview('ban', boxes.ban, banCanvas, 150, 70, false);
+            updateSinglePreview('selection', boxes.selection, selectionCanvas, 240, 390, false);
+        }
+
+        function updateSinglePreview(type, box, canvas, outW, outH, isCircle) {
+            if (!sourceImage.complete || !sourceImage.naturalWidth) return;
+
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, outW, outH);
+
+            const srcX = box.x * imgNaturalWidth;
+            const srcY = box.y * imgNaturalHeight;
+            const srcW = box.width * imgNaturalWidth;
+            const srcH = box.height * imgNaturalHeight;
+
+            if (isCircle) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(outW / 2, outH / 2, outW / 2, 0, Math.PI * 2);
+                ctx.closePath();
+                ctx.clip();
+                ctx.drawImage(sourceImage, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+                ctx.restore();
+            } else {
+                ctx.drawImage(sourceImage, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+            }
+        }
+
+        // Drag, Resize & Pan Handlers
+        function setupDragInteractions() {
+            let isDragging = false;
+            let isResizing = false;
+            let isPanning = false;
+            let dragTarget = null;
+            let resizeHandle = null;
+            let startX = 0;
+            let startY = 0;
+            let startPanMouseX = 0;
+            let startPanMouseY = 0;
+            let initialPanX = 0;
+            let initialPanY = 0;
+            let initialBox = null;
+
+            const viewportArea = document.getElementById('viewportArea');
+
+            // Wheel zoom handler on viewportArea
+            viewportArea.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const factor = e.deltaY < 0 ? 1.12 : 0.88;
+                setZoom(zoomLevel * factor);
+            }, { passive: false });
+
+            window.addEventListener('pointerdown', (e) => {
+                // Ignore if clicked on UI headers or sidebars
+                if (e.target.closest('header') || e.target.closest('aside') || e.target.closest('.h-12') || e.target.closest('.h-14')) return;
+
+                // 1. Check if clicking a handle
+                if (e.target.classList.contains('crop-handle')) {
+                    isResizing = true;
+                    dragTarget = e.target.dataset.target;
+                    resizeHandle = e.target.dataset.handle;
+                    setActiveBox(dragTarget);
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    initialBox = { ...boxes[dragTarget] };
+                    e.preventDefault();
+                    return;
+                }
+
+                // 2. Check if clicking inside a crop box
+                const cropBox = e.target.closest('.crop-box');
+                if (cropBox) {
+                    isDragging = true;
+                    if (cropBox.id === 'cropBoxSelection') dragTarget = 'selection';
+                    else if (cropBox.id === 'cropBoxBan') dragTarget = 'ban';
+                    else if (cropBox.id === 'cropBoxAvatar') dragTarget = 'avatar';
+
+                    setActiveBox(dragTarget);
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    initialBox = { ...boxes[dragTarget] };
+                    e.preventDefault();
+                    return;
+                }
+
+                // 3. Otherwise, clicking on workspace background -> Pan canvas
+                if (e.target === viewportArea || e.target.closest('#canvasContainer') || e.target.closest('#zoomStage')) {
+                    isPanning = true;
+                    startPanMouseX = e.clientX;
+                    startPanMouseY = e.clientY;
+                    initialPanX = panX;
+                    initialPanY = panY;
+                    viewportArea.classList.remove('cursor-grab');
+                    viewportArea.classList.add('cursor-grabbing');
+                    e.preventDefault();
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging && !isResizing && !isPanning) return;
+
+                if (isPanning) {
+                    panX = initialPanX + (e.clientX - startPanMouseX);
+                    panY = initialPanY + (e.clientY - startPanMouseY);
+                    applyZoomTransform();
+                    return;
+                }
+
+                const dx = ((e.clientX - startX) / zoomLevel) / imgDisplayWidth;
+                const dy = ((e.clientY - startY) / zoomLevel) / imgDisplayHeight;
+
+                if (isDragging && dragTarget) {
+                    let newX = initialBox.x + dx;
+                    let newY = initialBox.y + dy;
+
+                    // Constrain within image boundaries
+                    newX = Math.max(0, Math.min(1 - initialBox.width, newX));
+                    newY = Math.max(0, Math.min(1 - initialBox.height, newY));
+
+                    boxes[dragTarget].x = newX;
+                    boxes[dragTarget].y = newY;
+                    updateAllCropBoxesDOM();
+                    updateAllPreviews();
+                } else if (isResizing && dragTarget) {
+                    const aspect = ASPECT_RATIOS[dragTarget]; // width / height in image physical space
+                    // Physical aspect: (targetWidth / targetHeight) * (imgNaturalHeight / imgNaturalWidth)
+                    const normalizedRatio = aspect * (imgNaturalHeight / imgNaturalWidth);
+
+                    let newW = initialBox.width;
+                    let newH = initialBox.height;
+
+                    if (resizeHandle === 'se') {
+                        newW = Math.max(0.05, initialBox.width + dx);
+                        newH = newW / normalizedRatio;
+                    } else if (resizeHandle === 'nw') {
+                        newW = Math.max(0.05, initialBox.width - dx);
+                        newH = newW / normalizedRatio;
+                        boxes[dragTarget].x = initialBox.x + (initialBox.width - newW);
+                        boxes[dragTarget].y = initialBox.y + (initialBox.height - newH);
+                    } else if (resizeHandle === 'ne') {
+                        newW = Math.max(0.05, initialBox.width + dx);
+                        newH = newW / normalizedRatio;
+                        boxes[dragTarget].y = initialBox.y + (initialBox.height - newH);
+                    } else if (resizeHandle === 'sw') {
+                        newW = Math.max(0.05, initialBox.width - dx);
+                        newH = newW / normalizedRatio;
+                        boxes[dragTarget].x = initialBox.x + (initialBox.width - newW);
+                    }
+
+                    // Constrain size so it doesn't exceed 1.0
+                    if (newW > 1.0) {
+                        newW = 1.0;
+                        newH = newW / normalizedRatio;
+                    }
+                    if (newH > 1.0) {
+                        newH = 1.0;
+                        newW = newH * normalizedRatio;
+                    }
+
+                    boxes[dragTarget].width = newW;
+                    boxes[dragTarget].height = newH;
+                    boxes[dragTarget] = clampBox(boxes[dragTarget]);
+
+                    updateAllCropBoxesDOM();
+                    updateAllPreviews();
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                isDragging = false;
+                isResizing = false;
+                if (isPanning) {
+                    isPanning = false;
+                    viewportArea.classList.remove('cursor-grabbing');
+                    viewportArea.classList.add('cursor-grab');
+                }
+                dragTarget = null;
+            });
+        }
+
+        function clampBox(b) {
+            let width = Math.min(1.0, Math.max(0.03, b.width));
+            let height = Math.min(1.0, Math.max(0.03, b.height));
+            let x = Math.max(0, Math.min(1.0 - width, b.x));
+            let y = Math.max(0, Math.min(1.0 - height, b.y));
+            return { x, y, width, height };
+        }
+
+        // Scale slider tuning
+        let baseBoxSize = null;
+        function onScaleSliderChange(val) {
+            const factor = val / 100;
+            document.getElementById('scaleValue').innerText = `${val}%`;
+
+            const current = boxes[activeTool];
+            const aspect = ASPECT_RATIOS[activeTool];
+            const normalizedRatio = aspect * (imgNaturalHeight / imgNaturalWidth);
+
+            if (!baseBoxSize) {
+                baseBoxSize = { w: current.width, h: current.height, cx: current.x + current.width / 2, cy: current.y + current.height / 2 };
+            }
+
+            let newW = baseBoxSize.w * factor;
+            let newH = newW / normalizedRatio;
+
+            let newX = baseBoxSize.cx - newW / 2;
+            let newY = baseBoxSize.cy - newH / 2;
+
+            boxes[activeTool] = clampBox({ x: newX, y: newY, width: newW, height: newH });
+            updateAllCropBoxesDOM();
+            updateAllPreviews();
+        }
+
+        // Quick Preset Alignments
+        function alignActiveBox(type) {
+            baseBoxSize = null;
+            const b = boxes[activeTool];
+
+            if (type === 'face') {
+                b.x = (1 - b.width) / 2;
+                b.y = 0.08;
+            } else if (type === 'center') {
+                b.x = (1 - b.width) / 2;
+                b.y = (1 - b.height) / 2;
+            } else if (type === 'upper') {
+                b.x = (1 - b.width) / 2;
+                b.y = 0.15;
+            }
+
+            boxes[activeTool] = clampBox(b);
+            updateAllCropBoxesDOM();
+            updateAllPreviews();
+        }
+
+        function resetActiveBox() {
+            baseBoxSize = null;
+            initDefaultBoxPositions();
+            updateAllCropBoxesDOM();
+            updateAllPreviews();
+        }
+
+        // Navigation Prev/Next
+        function prevHero() {
+            if (!currentHero || rawHeroes.length === 0) return;
+            const idx = rawHeroes.findIndex(h => h.rawFilename === currentHero.rawFilename);
+            if (idx > 0) selectHero(rawHeroes[idx - 1]);
+            else selectHero(rawHeroes[rawHeroes.length - 1]);
+        }
+
+        function nextHero() {
+            if (!currentHero || rawHeroes.length === 0) return;
+            const idx = rawHeroes.findIndex(h => h.rawFilename === currentHero.rawFilename);
+            if (idx < rawHeroes.length - 1) selectHero(rawHeroes[idx + 1]);
+            else selectHero(rawHeroes[0]);
+        }
+
+        // Keyboard shortcuts
+        function setupKeyboardShortcuts() {
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    saveAllCrops();
+                    return;
+                }
+
+                if (e.key === 'ArrowLeft') {
+                    if (e.shiftKey) prevHero();
+                    else nudgeActiveBox(-0.01, 0);
+                } else if (e.key === 'ArrowRight') {
+                    if (e.shiftKey) nextHero();
+                    else nudgeActiveBox(0.01, 0);
+                } else if (e.key === 'ArrowUp') {
+                    nudgeActiveBox(0, -0.01);
+                } else if (e.key === 'ArrowDown') {
+                    nudgeActiveBox(0, 0.01);
+                } else if (e.key === '1') {
+                    setActiveBox('selection');
+                } else if (e.key === '2') {
+                    setActiveBox('ban');
+                } else if (e.key === '3') {
+                    setActiveBox('avatar');
+                } else if (e.key === '+' || e.key === '=') {
+                    zoomIn();
+                } else if (e.key === '-' || e.key === '_') {
+                    zoomOut();
+                } else if (e.key === '0') {
+                    resetZoom();
+                }
+            });
+        }
+
+        function nudgeActiveBox(dx, dy) {
+            const b = boxes[activeTool];
+            b.x += dx;
+            b.y += dy;
+            boxes[activeTool] = clampBox(b);
+            updateAllCropBoxesDOM();
+            updateAllPreviews();
+        }
+
+        // Save All Crops
+        async function saveAllCrops() {
+            if (!currentHero) {
+                showToast('No Hero Selected', 'Please select a hero first', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('saveAllBtn');
+            const originalHTML = btn.innerHTML;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Saving...</span>`;
+            btn.disabled = true;
+
+            try {
+                // Convert normalized boxes (0..1) to source image natural pixel coordinates
+                const toPixels = (b) => ({
+                    x: Math.round(b.x * imgNaturalWidth),
+                    y: Math.round(b.y * imgNaturalHeight),
+                    width: Math.round(b.width * imgNaturalWidth),
+                    height: Math.round(b.height * imgNaturalHeight)
+                });
+
+                const payload = {
+                    rawFilename: currentHero.rawFilename,
+                    heroId: currentHero.heroId,
+                    heroName: currentHero.heroName,
+                    selectionCrop: toPixels(boxes.selection),
+                    banCrop: toPixels(boxes.ban),
+                    avatarCrop: toPixels(boxes.avatar)
+                };
+
+                const res = await fetch('/api/save-raw-crops', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || 'Failed to save crops');
+                }
+
+                showToast('Success!', `All 3 assets saved for ${currentHero.heroName}`, 'success');
+
+                // Mark current hero as cropped
+                currentHero.hasAvatar = true;
+                currentHero.hasBan = true;
+                currentHero.hasSelection = true;
+                currentHero.isAllCropped = true;
+
+                updateTargetStatusBadges();
+                updateStats();
+                renderRawHeroList();
+
+            } catch (err) {
+                console.error('Save error:', err);
+                showToast('Save Failed', err.message, 'error');
+            } finally {
+                btn.innerHTML = originalHTML;
+                btn.disabled = false;
+            }
+        }
+
+        // Filter tabs and search
+        function setTab(tab) {
+            currentTab = tab;
+            ['all', 'pending', 'cropped'].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                if (t === tab) {
+                    btn.className = 'flex-1 py-1 rounded-md font-semibold text-white bg-slate-800 shadow-sm';
+                } else {
+                    btn.className = 'flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200';
+                }
+            });
+            renderRawHeroList();
+        }
+
+        function filterHeroes() {
+            renderRawHeroList();
+        }
+
+        function updateStats() {
+            const total = rawHeroes.length;
+            const ready = rawHeroes.filter(h => h.isAllCropped).length;
+            document.getElementById('statsText').innerText = `${ready} / ${total} Ready`;
+        }
+
+        // Toast feedback
+        let toastTimeout = null;
+        function showToast(title, msg, type = 'success') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toastIcon');
+            const titleEl = document.getElementById('toastTitle');
+            const msgEl = document.getElementById('toastMessage');
+
+            titleEl.innerText = title;
+            msgEl.innerText = msg;
+
+            if (type === 'error') {
+                toast.className = 'fixed bottom-6 right-6 bg-slate-900 border border-rose-500/60 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 z-50 transform translate-y-0 opacity-100 pointer-events-auto transition-all duration-300';
+                icon.className = 'w-7 h-7 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center';
+                icon.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+            } else {
+                toast.className = 'fixed bottom-6 right-6 bg-slate-900 border border-blue-500/60 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 z-50 transform translate-y-0 opacity-100 pointer-events-auto transition-all duration-300';
+                icon.className = 'w-7 h-7 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center';
+                icon.innerHTML = '<i class="fa-solid fa-check"></i>';
+            }
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
